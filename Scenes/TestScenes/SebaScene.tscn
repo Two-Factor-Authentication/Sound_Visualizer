@@ -6,6 +6,7 @@
 [ext_resource type="Shader" uid="uid://co1snuwomqbsg" path="res://Shaders/constellation_line.gdshader" id="4_46dfp"]
 
 [sub_resource type="Environment" id="Environment_46dfp"]
+background_mode = 1
 background_energy_multiplier = 0.0
 glow_enabled = true
 glow_intensity = 0.8
@@ -44,13 +45,10 @@ shader_parameter/star_lifetime = 4.0
 shader_parameter/fade_duration = 1.5
 shader_parameter/line_opacity = 0.450000021375
 
-[node name="SebaScene" type="Node3D" unique_id=212004492]
+[sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_g4v7s"]
+blend_mode = 1
 
-[node name="Camera3D" type="Camera3D" parent="." unique_id=2038966737]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10)
-projection = 1
-current = true
-size = 10.0
+[node name="SebaScene" type="Node3D" unique_id=212004492]
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1306550117]
 environment = SubResource("Environment_46dfp")
@@ -66,8 +64,9 @@ bus = &"Music"
 transform = Transform3D(0.8660254, -0.12940952, 0.4829629, 0, 0.9659258, 0.25881904, -0.5, -0.22414386, 0.83651626, 0, 2.5, 0)
 script = ExtResource("1_mdxy7")
 analyzer = NodePath("../AudioAnalyzer")
-camera = NodePath("../Camera3D")
+camera = NodePath("../SubViewportContainer/SubViewport/Camera3D")
 decorrelation = 1.0
+rotation_speed = 4.0
 framing_area = Rect2(0.02, 0.02, 0.98, 0.45)
 
 [node name="Stars" type="MultiMeshInstance3D" parent="Constellation" unique_id=73494310]
@@ -75,3 +74,20 @@ multimesh = SubResource("MultiMesh_g4v7s")
 
 [node name="Connections" type="MeshInstance3D" parent="Constellation" unique_id=538124894]
 material_override = SubResource("ShaderMaterial_diecf")
+
+[node name="SubViewportContainer" type="SubViewportContainer" parent="." unique_id=417096831]
+material = SubResource("CanvasItemMaterial_g4v7s")
+offset_right = 1152.0
+offset_bottom = 648.0
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="SubViewportContainer" unique_id=2084819658]
+handle_input_locally = false
+size = Vector2i(1152, 648)
+render_target_update_mode = 4
+
+[node name="Camera3D" type="Camera3D" parent="SubViewportContainer/SubViewport" unique_id=2038966737]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10)
+projection = 1
+current = true
+size = 10.0

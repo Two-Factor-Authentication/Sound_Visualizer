@@ -12,6 +12,9 @@
 [ext_resource type="Script" uid="uid://bhbk6ybs6wua5" path="res://addons/starlight/StarGenerator.gd" id="8_m06hl"]
 [ext_resource type="Shader" uid="uid://cb0yjapfun1lw" path="res://Shaders/Planet/ftle_sphere.gdshader" id="9_11t7j"]
 [ext_resource type="Script" uid="uid://3s3x6rdqnke0" path="res://Scripts/Planet/ftle_sphere_controller.gd" id="10_h0m38"]
+[ext_resource type="Script" uid="uid://ck3qwws80v2v0" path="res://Scripts/Constellation/constellation.gd" id="13_3u2ue"]
+[ext_resource type="Shader" uid="uid://oige4wnxlpam" path="res://Shaders/constellation_star.gdshader" id="14_maaia"]
+[ext_resource type="Shader" uid="uid://co1snuwomqbsg" path="res://Shaders/constellation_line.gdshader" id="15_obpdw"]
 
 [sub_resource type="Environment" id="Environment_g4v7s"]
 background_energy_multiplier = 0.0
@@ -41,6 +44,8 @@ shader_parameter/pulse_speed = 8.00000038
 shader_parameter/atmosphere_color = Color(0.50335974, 0.6695838, 1, 1)
 shader_parameter/glow_color = Color(0.8024669, 0.81978935, 1, 1)
 shader_parameter/glow_energy = 0.50000002375
+shader_parameter/center = 0.8
+shader_parameter/width = 0.15
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_i3gfb"]
 render_priority = 0
@@ -118,6 +123,49 @@ _data = {
 &"rotatesky": SubResource("Animation_tbbbm")
 }
 
+[sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_mk0o4"]
+blend_mode = 1
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_6lgmv"]
+render_priority = 0
+shader = ExtResource("14_maaia")
+shader_parameter/elapsed_time = 0.0
+shader_parameter/star_lifetime = 4.0
+shader_parameter/fade_duration = 1.5
+shader_parameter/glow_energy = 1.50000007125
+shader_parameter/depth_strength = 0.15
+shader_parameter/flash_decay = 6.0
+
+[sub_resource type="SphereMesh" id="SphereMesh_46dfp"]
+material = SubResource("ShaderMaterial_6lgmv")
+radius = 0.05
+height = 0.1
+radial_segments = 16
+rings = 8
+
+[sub_resource type="MultiMesh" id="MultiMesh_2yo4p"]
+transform_format = 1
+use_colors = true
+use_custom_data = true
+instance_count = 1
+mesh = SubResource("SphereMesh_46dfp")
+buffer = PackedFloat32Array(0, 11.999999, 0, 0, 0, 0.005, 0.0053475937, 0.2826087, -12, 11.999998, 0, 0, 0, 0, -0.05882353, 0.28260866, 0.29366064, 10.145898, 0, 0)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_m4yji"]
+render_priority = 0
+shader = ExtResource("15_obpdw")
+shader_parameter/elapsed_time = 0.0
+shader_parameter/star_lifetime = 4.0
+shader_parameter/fade_duration = 1.5
+shader_parameter/line_opacity = 0.450000021375
+
+[sub_resource type="Environment" id="Environment_dm7un"]
+background_mode = 1
+background_energy_multiplier = 0.0
+glow_enabled = true
+glow_intensity = 0.8
+glow_bloom = 0.1
+
 [node name="EmilScene" type="Node3D" unique_id=1490145422]
 script = ExtResource("1_6ievt")
 
@@ -129,26 +177,26 @@ light_specular = 2.426
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1629785345]
 environment = SubResource("Environment_g4v7s")
 
-[node name="AudioDude" type="Node" parent="." unique_id=114120127]
+[node name="Audio" type="Node" parent="." unique_id=114120127]
 process_mode = 4
 script = ExtResource("1_tu86s")
 
-[node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="AudioDude" unique_id=584494503]
+[node name="MusicAudioStreamPlayer" type="AudioStreamPlayer" parent="Audio" unique_id=584494503]
 stream = ExtResource("2_tu86s")
 bus = &"Music"
 
-[node name="AudioAnalyzer" type="AudioAnalyzer" parent="AudioDude" unique_id=1580076493]
+[node name="AudioAnalyzer" type="AudioAnalyzer" parent="Audio" unique_id=1580076493]
 window_size = 1024
 db_floor = -80.0
+
+[node name="MicAudioStreamPlayer" type="AudioStreamPlayer" parent="Audio" unique_id=1758248914]
+stream = SubResource("AudioStreamMicrophone_j3pel")
+volume_db = 10.0
+bus = &"Record"
 
 [node name="AudioDude2" type="Node" parent="." unique_id=1843566024]
 process_mode = 4
 script = ExtResource("1_tu86s")
-
-[node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="AudioDude2" unique_id=1758248914]
-stream = SubResource("AudioStreamMicrophone_j3pel")
-volume_db = 10.0
-bus = &"Record"
 
 [node name="AudioAnalyzer" type="AudioAnalyzer" parent="AudioDude2" unique_id=1914291837]
 bus_name = "Record"
@@ -247,3 +295,41 @@ render_target_update_mode = 4
 transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -3.5, -1, 0)
 cull_mask = 1
 fov = 40.0
+
+[node name="ConstellationLayer" type="CanvasLayer" parent="." unique_id=1522737413]
+
+[node name="SubViewportContainer" type="SubViewportContainer" parent="ConstellationLayer" unique_id=449504060]
+material = SubResource("CanvasItemMaterial_mk0o4")
+offset_right = 1152.0
+offset_bottom = 648.0
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="ConstellationLayer/SubViewportContainer" unique_id=1841488224]
+own_world_3d = true
+handle_input_locally = false
+size = Vector2i(1152, 648)
+render_target_update_mode = 4
+
+[node name="Camera3D" type="Camera3D" parent="ConstellationLayer/SubViewportContainer/SubViewport" unique_id=1687569132]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10)
+projection = 1
+current = true
+size = 10.0
+
+[node name="Constellation" type="Node3D" parent="ConstellationLayer/SubViewportContainer/SubViewport" unique_id=1944314350 node_paths=PackedStringArray("analyzer", "camera")]
+transform = Transform3D(0.8660254, -0.12940952, 0.4829629, 0, 0.9659258, 0.25881904, -0.5, -0.22414386, 0.83651626, 0, 2.5, 0)
+script = ExtResource("13_3u2ue")
+analyzer = NodePath("../../../../Audio/AudioAnalyzer")
+camera = NodePath("../Camera3D")
+decorrelation = 1.0
+rotation_speed = 4.0
+framing_area = Rect2(0.02, 0.02, 0.98, 0.45)
+
+[node name="Stars" type="MultiMeshInstance3D" parent="ConstellationLayer/SubViewportContainer/SubViewport/Constellation" unique_id=473565464]
+multimesh = SubResource("MultiMesh_2yo4p")
+
+[node name="Connections" type="MeshInstance3D" parent="ConstellationLayer/SubViewportContainer/SubViewport/Constellation" unique_id=1030128986]
+material_override = SubResource("ShaderMaterial_m4yji")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="ConstellationLayer/SubViewportContainer/SubViewport" unique_id=380906628]
+environment = SubResource("Environment_dm7un")
