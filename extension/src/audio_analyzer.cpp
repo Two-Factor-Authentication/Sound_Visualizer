@@ -590,12 +590,14 @@ bool AudioAnalyzer::process_hops()
 // Window, FFT and magnitudes for the current window
 void AudioAnalyzer::compute_spectrum()
 {
-    // Applies Hann window and reorders samples for FFT
+    // Applies Hann window and packs samples in pairs
     measure_time(windowing_timing, [this] {
-        for (int i = 0; i < window_size; i++)
+        for (int pair_index = 0; pair_index < window_size / 2; pair_index++)
         {
-            const float windowed_sample = window[i] * hann_coefficients[i];
-            fft.set_sample(i, windowed_sample);
+            int i = pair_index * 2;
+            const float even_sample = window[i] * hann_coefficients[i];
+            const float odd_sample = window[i + 1] * hann_coefficients[i + 1];
+            fft.set_pair(pair_index, even_sample, odd_sample);
         }
     });
 

@@ -30,6 +30,13 @@ public:
         }
     }
 
+    void set_pair(int pair_index, float even_sample, float odd_sample)
+    {
+        int packed_index = bit_reverse[pair_index] >> 1;
+        packed_buf[packed_index].real(even_sample);
+        packed_buf[packed_index].imag(odd_sample);
+    }
+
     void transform();
 
     const std::vector<std::complex<float>> &get_buffer() const;
