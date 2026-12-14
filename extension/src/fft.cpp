@@ -18,6 +18,16 @@ static inline std::complex<float> complex_multiply(
     return c;
 }
 
+static inline std::complex<float> complex_multiply(
+    const std::complex<float> &a, const float &b)
+{
+    const float c_real = a.real() * b;
+    const float c_imag = a.imag() * b;
+
+    std::complex<float> c(c_real, c_imag);
+    return c;
+}
+
 // Precomputed rotations for the FFT
 void Fft::build_twiddles()
 {
@@ -61,15 +71,16 @@ void Fft::resize(int new_size)
     size = new_size;
     build_twiddles();
     build_bit_reverse();
-    fft_buf.resize(size);
+    packed_buf.resize(size / 2);
+    spectrum.resize(size / 2 + 1);
 }
 
 void Fft::transform()
 {
-    if (size == 0)
+    if (size < 2)
     { return; }
 
-    const size_t batch_size = fft_buf.size();
+    const size_t batch_size = packed_buf.size();
 
     // Butterfly operation
     // Each stage merges neighboring finished groups into groups twice as big
@@ -79,7 +90,7 @@ void Fft::transform()
         // Size of each already finished half
         size_t half = len / 2;
         // Rotation for this step
-        size_t stride = batch_size / len;
+        size_t stride = size / len;
 
         // Goes through every group of this stage
         for (size_t i = 0; i < batch_size; i += len)
@@ -90,20 +101,35 @@ void Fft::transform()
                 std::complex<float> twiddle = twiddles[k * stride];
 
                 // Reads both inputs
-                std::complex<float> u = fft_buf[i + k];
-                std::complex<float> v = complex_multiply(fft_buf[i + k + half], twiddle);
+                std::complex<float> u = packed_buf[i + k];
+                std::complex<float> v = complex_multiply(packed_buf[i + k + half], twiddle);
 
                 // Sum goes in first half
-                fft_buf[i + k] = u + v;
+                packed_buf[i + k] = u + v;
                 // Difference in second
-                fft_buf[i + k + half] = u - v;
+                packed_buf[i + k + half] = u - v;
 
             }
         }
+    }
+    spectrum[0].real(packed_buf[0].real() + packed_buf[0].imag());
+    spectrum[0].imag(0);
+    spectrum[batch_size].real(packed_buf[0].real() - packed_buf[0].imag());
+    spectrum[batch_size].imag(0);
+
+    // Reconstructs the middle bins from mirrored pairs
+    for (size_t l = 1; l < batch_size; l++)
+    {
+        std::complex<float> a = packed_buf[l];
+        std::complex<float> b = std::conj(packed_buf[batch_size - l]);
+        std::complex<float> even = complex_multiply((a + b), 0.5f);
+        std::complex<float> odd = complex_multiply((a - b), std::complex(0.0f, -0.5f));
+        even += complex_multiply(odd, twiddles[l]);
+        spectrum[l] = even;
     }
 }
 
 const std::vector<std::complex<float>> &Fft::get_buffer() const
 {
-    return fft_buf;
+    return spectrum;
 }
