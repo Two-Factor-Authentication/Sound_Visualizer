@@ -354,8 +354,8 @@ void AudioAnalyzer::_process(double delta)
     // Times the analysis after fetching the audio
     measure_time(update_timing, [this, &frames] {
         // Queues the new samples, the window advances in hops
-        queue_samples(frames);
         const size_t first_new_sample = pending.size();
+        queue_samples(frames);
 
         // Peak
         peak = calculate_peak(pending, first_new_sample);
@@ -512,10 +512,13 @@ void AudioAnalyzer::find_capture()
 // Adds the new mono samples to the end of the queue
 void AudioAnalyzer::queue_samples(const PackedVector2Array &frames)
 {
-    pending.reserve(pending.size() + frames.size());
-    for (int i = 0; i < frames.size(); i++)
+    int frame_count = frames.size();
+    if (frame_count == 0) { return; }
+    const Vector2* samples = frames.ptr();
+    pending.reserve(pending.size() + frame_count);
+    for (int i = 0; i < frame_count; i++)
     {
-        pending.push_back(stereo_to_mono(frames[i]));
+        pending.push_back(stereo_to_mono(samples[i]));
     }
 }
 
