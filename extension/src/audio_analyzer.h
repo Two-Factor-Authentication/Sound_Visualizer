@@ -81,6 +81,7 @@ private:
 
     // One analysis update can process several hops
     TimingStats update_timing;
+    TimingStats hop_timing;
 
     // Timings per calculation
     TimingStats windowing_timing;
@@ -159,4 +160,5 @@ public:
 
     // Timing
     Dictionary get_profiling_stats() const;
+    void reset_report_peaks();
 };

@@ -19,17 +19,22 @@ func print_benchmark():
 			stats["update"]["smoothed_us"],
 			stats["update"]["max_us"]
 		])
+		print("Hop (us/hop): smoothed %.0f | max %.0f" % [
+			stats["hop"]["smoothed_us"],
+			stats["hop"]["max_us"]
+		])
 		print("Spectrum (us/hop): windowing %.2f | FFT %.2f | magnitudes %.2f" % [
 			stats["windowing"]["smoothed_us"],
 			stats["fft"]["smoothed_us"],
 			stats["magnitudes"]["smoothed_us"]
 		])
-		print("Spectral (us/call): centroid %.2f | spread %.2f | flux %.2f | normalized flux %.2f" % [
+		print("Spectral (us/call): centroid %.2f | spread %.2f | flux %.2f | normalized flux %.2f\n" % [
 			stats["centroid"]["smoothed_us"],
 			stats["spread"]["smoothed_us"],
 			stats["flux"]["smoothed_us"],
 			stats["normalized_flux"]["smoothed_us"]
 		])
+		analyzer.reset_report_peaks()
 
 func print_levels():
 	print("\nPeak: ", round_to_dec(analyzer.get_peak(), 3), "	Loudness: ", round_to_dec(analyzer.get_loudness(), 3))

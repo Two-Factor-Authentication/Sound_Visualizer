@@ -95,15 +95,14 @@ static float normalize_db(float db, float db_floor)
     return std::clamp((db - db_floor) / -db_floor, 0.f, 1.f);
 }
 
-// Loudest single sample in the batch
-static float calculate_peak(const PackedVector2Array &frames)
+// Loudest mono sample in the batch
+static float calculate_peak(const std::vector<float> &samples, const size_t &first_sample)
 {
-    float frame_max = 0;
+    float frame_max = 0.f;
 
-    for (int i = 0; i < frames.size(); i++)
+    for (size_t i = first_sample; i < samples.size(); i++)
     {
-        Vector2 frame = frames[i].abs();
-        frame_max = std::max({frame_max, frame.x, frame.y});
+        frame_max = std::max(frame_max, std::abs(samples[i]));
     }
 
     return frame_max;
@@ -222,6 +221,7 @@ void AudioAnalyzer::_bind_methods()
 {
     // Diagnostics
     ClassDB::bind_method(D_METHOD("get_profiling_stats"), &AudioAnalyzer::get_profiling_stats);
+    ClassDB::bind_method(D_METHOD("reset_report_peaks"), &AudioAnalyzer::reset_report_peaks);
 
     // Properties
     ClassDB::bind_method(D_METHOD("set_bus_name", "name"), &AudioAnalyzer::set_bus_name);
@@ -355,9 +355,10 @@ void AudioAnalyzer::_process(double delta)
     measure_time(update_timing, [this, &frames] {
         // Queues the new samples, the window advances in hops
         queue_samples(frames);
+        const size_t first_new_sample = pending.size();
 
         // Peak
-        peak = calculate_peak(frames);
+        peak = calculate_peak(pending, first_new_sample);
 
         // Processes all full hops of queued samples
         process_hops();
@@ -381,6 +382,7 @@ Dictionary AudioAnalyzer::get_profiling_stats() const
     };
 
     add_stage("update", update_timing);
+    add_stage("hop", hop_timing);
     add_stage("windowing", windowing_timing);
     add_stage("fft", fft_timing);
     add_stage("magnitudes", magnitude_timing);
@@ -389,6 +391,13 @@ Dictionary AudioAnalyzer::get_profiling_stats() const
     add_stage("flux", flux_timing);
     add_stage("normalized_flux", normalized_flux_timing);
     return report;
+}
+
+// Clears the update and hop peaks after each report
+void AudioAnalyzer::reset_report_peaks()
+{
+    update_timing.max_time = 0.f;
+    hop_timing.max_time = 0.f;
 }
 
 void AudioAnalyzer::set_bus_name(const String &n)
@@ -541,31 +550,33 @@ bool AudioAnalyzer::process_hops()
 
     while ( offset + hop <= pending.size())
     {
-        advance_window(offset);
-        compute_spectrum();
-        if (has_previous_spectrum)
-        {
-            flux = measure_time(flux_timing, [this] {
-                return spectral_flux(magnitudes, previous_magnitudes);
-            });
-            normalized_flux = measure_time(normalized_flux_timing, [this] {
-                return normalized_spectral_flux(magnitudes, previous_magnitudes);
-            });
-        }
-        else
-        {
-            flux = 0.f;
-            normalized_flux = 0.f;
-        }
+        measure_time(hop_timing, [this, offset, hop] {
+            advance_window(offset);
+            compute_spectrum();
+            if (has_previous_spectrum)
+            {
+                flux = measure_time(flux_timing, [this] {
+                    return spectral_flux(magnitudes, previous_magnitudes);
+                });
+                normalized_flux = measure_time(normalized_flux_timing, [this] {
+                    return normalized_spectral_flux(magnitudes, previous_magnitudes);
+                });
+            }
+            else
+            {
+                flux = 0.f;
+                normalized_flux = 0.f;
+            }
 
-        // Updates and stores features for every spectrum
-        update_features();
-        update_envelope();
-        processed_samples += hop;
-        store_features();
+            // Updates and stores features for every spectrum
+            update_features();
+            update_envelope();
+            processed_samples += hop;
+            store_features();
 
-        previous_magnitudes = magnitudes;
-        has_previous_spectrum = true;
+            previous_magnitudes = magnitudes;
+            has_previous_spectrum = true;
+        });
         offset += hop;
     }
     pending.erase(pending.begin(), pending.begin() + offset);
@@ -748,6 +759,7 @@ void AudioAnalyzer::reset_state()
 
     // Restarts the timing measurement
     update_timing = {};
+    hop_timing = {};
     windowing_timing = {};
     fft_timing = {};
     magnitude_timing = {};
