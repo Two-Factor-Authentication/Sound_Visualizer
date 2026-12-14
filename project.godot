@@ -89,10 +89,6 @@ current_norm_flux={
 "type": "float",
 "value": 0.0
 }
-current_flatness={
-"type": "float",
-"value": 0.0
-}
 current_rms={
 "type": "float",
 "value": 0.0

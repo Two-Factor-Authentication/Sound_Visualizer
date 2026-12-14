@@ -24,10 +24,9 @@ func print_benchmark():
 			stats["fft"]["smoothed_us"],
 			stats["magnitudes"]["smoothed_us"]
 		])
-		print("Spectral (us/call): centroid %.2f | spread %.2f | flatness %.2f | flux %.2f | normalized flux %.2f" % [
+		print("Spectral (us/call): centroid %.2f | spread %.2f | flux %.2f | normalized flux %.2f" % [
 			stats["centroid"]["smoothed_us"],
 			stats["spread"]["smoothed_us"],
-			stats["flatness"]["smoothed_us"],
 			stats["flux"]["smoothed_us"],
 			stats["normalized_flux"]["smoothed_us"]
 		])
@@ -48,7 +47,7 @@ func _process(_dt):
 	round_to_dec(analyzer.get_peak(), 3), round_to_dec(analyzer.get_treble(), 3), round_to_dec(analyzer.get_mid(), 3),
 	round_to_dec(analyzer.get_bass(), 3), int(analyzer.get_centroid()), int(analyzer.get_spread()),
 	round_to_dec(analyzer.get_flux(), 3), round_to_dec(analyzer.get_normalized_flux(), 3),
-	round_to_dec(analyzer.get_flatness(), 3), round_to_dec(analyzer.get_rms(), 3),
+	round_to_dec(analyzer.get_rms(), 3),
 	round_to_dec(analyzer.get_envelope(), 3), round_to_dec(analyzer.get_envelope_slope(), 3),
 	analyzer.is_silent())
 	

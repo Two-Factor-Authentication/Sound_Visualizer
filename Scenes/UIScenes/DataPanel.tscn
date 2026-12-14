@@ -67,10 +67,6 @@ text = "Flux:"
 layout_mode = 2
 text = "N_Flux"
 
-[node name="FlatLabel" type="Label" parent="DebugPanel/VBoxContainer" unique_id=30808740]
-layout_mode = 2
-text = "Flatness:"
-
 [node name="RMSLabel" type="Label" parent="DebugPanel/VBoxContainer" unique_id=331192253]
 layout_mode = 2
 text = "RMS:"

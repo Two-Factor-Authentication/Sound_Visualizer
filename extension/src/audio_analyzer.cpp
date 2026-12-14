@@ -214,33 +214,6 @@ static float normalized_spectral_flux(const std::vector<float> &magnitudes, cons
     return flux;
 }
 
-static float spectral_flatness(const std::vector<float> &magnitudes)
-{
-    if (magnitudes.size() < 2) { return 0.f; }
-
-    constexpr float EPSILON = 1e-20f;
-
-    float power_sum = 0.f;
-    float log_sum = 0.f;
-
-    for (size_t k = 1; k < magnitudes.size(); k++)
-    {
-        const float power = magnitudes[k] * magnitudes[k];
-
-        power_sum += power;
-        log_sum += std::log(std::max(power, EPSILON));
-    }
-
-    const float count = static_cast<float>(magnitudes.size() - 1);
-    const float arithmetic_mean = power_sum / count;
-
-    if (arithmetic_mean <= EPSILON) { return 0.f; }
-
-    const float geometric_mean = std::exp(log_sum / count);
-
-    return std::clamp(geometric_mean / arithmetic_mean, 0.f, 1.f);
-}
-
 // ============================================================
 // Godot integration
 // ============================================================
@@ -284,7 +257,6 @@ void AudioAnalyzer::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_spread"), &AudioAnalyzer::get_spread);
     ClassDB::bind_method(D_METHOD("get_flux"), &AudioAnalyzer::get_flux);
     ClassDB::bind_method(D_METHOD("get_normalized_flux"), &AudioAnalyzer::get_normalized_flux);
-    ClassDB::bind_method(D_METHOD("get_flatness"), &AudioAnalyzer::get_flatness);
     
     // Bands
     ClassDB::bind_method(D_METHOD("get_bass"), &AudioAnalyzer::get_bass);
@@ -414,7 +386,6 @@ Dictionary AudioAnalyzer::get_profiling_stats() const
     add_stage("magnitudes", magnitude_timing);
     add_stage("centroid", centroid_timing);
     add_stage("spread", spread_timing);
-    add_stage("flatness", flatness_timing);
     add_stage("flux", flux_timing);
     add_stage("normalized_flux", normalized_flux_timing);
     return report;
@@ -493,7 +464,6 @@ Array AudioAnalyzer::consume_feature_frames()
         data["spread"] = frame.spread;
         data["flux"] = frame.flux;
         data["normalized_flux"] = frame.normalized_flux;
-        data["flatness"] = frame.flatness;
         data["bass"] = frame.bass;
         data["mid"] = frame.mid;
         data["treble"] = frame.treble;
@@ -654,9 +624,6 @@ void AudioAnalyzer::update_features()
         spread = measure_time(spread_timing, [this, bin_hz] {
             return spectral_spread(magnitudes, bin_hz, centroid);
         });
-        flatness = measure_time(flatness_timing, [this] {
-            return spectral_flatness(magnitudes);
-        });
     }
     else
     {
@@ -664,7 +631,6 @@ void AudioAnalyzer::update_features()
         spread = 0.f;
         flux = 0.f;
         normalized_flux = 0.f;
-        flatness = 0.f;
     }
 
     // Band levels
@@ -705,7 +671,6 @@ void AudioAnalyzer::store_features()
     frame.spread = spread;
     frame.flux = flux;
     frame.normalized_flux = normalized_flux;
-    frame.flatness = flatness;
 
     frame.bass = bass;
     frame.mid = mid;
@@ -771,7 +736,6 @@ void AudioAnalyzer::reset_state()
     spread = 0.f;
     flux = 0.f;
     normalized_flux = 0.f;
-    flatness = 0.f;
     has_previous_spectrum = false;
 
     pending.clear();
@@ -789,7 +753,6 @@ void AudioAnalyzer::reset_state()
     magnitude_timing = {};
     centroid_timing = {};
     spread_timing = {};
-    flatness_timing = {};
     flux_timing = {};
     normalized_flux_timing = {};
 }

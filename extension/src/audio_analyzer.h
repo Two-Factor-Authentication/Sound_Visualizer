@@ -24,7 +24,6 @@ struct AudioFeatures
     float spread = 0.f;
     float flux = 0.f;
     float normalized_flux = 0.f;
-    float flatness = 0.f;
 
     float bass = 0.f;
     float mid = 0.f;
@@ -61,7 +60,6 @@ private:
     float spread = 0.f;     // Hz
     float flux = 0.f;
     float normalized_flux = 0.f;
-    float flatness = 0.f;
 
     // Settings
     float db_floor = -60.f; // Level in dB that counts as silence
@@ -90,7 +88,6 @@ private:
     TimingStats magnitude_timing;
     TimingStats centroid_timing;
     TimingStats spread_timing;
-    TimingStats flatness_timing;
     TimingStats flux_timing;
     TimingStats normalized_flux_timing;
 
@@ -153,7 +150,6 @@ public:
     float get_spread() const { return spread; }
     float get_flux() const { return flux; }
     float get_normalized_flux() const { return normalized_flux; }
-    float get_flatness() const { return flatness; }
 
     // Width of one frequency bin in Hz 
     float get_bin_hz() const { return sample_rate / window_size; }

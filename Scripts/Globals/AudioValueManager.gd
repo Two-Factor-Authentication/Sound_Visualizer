@@ -16,12 +16,11 @@ var centroid: int = 0
 var spread: int = 0
 var flux: float = 0.0
 var norm_flux: float = 0.0
-var flatness: float = 0.0
 
 
 func update_audio_values(new_loudness: float, new_peak: float, new_bass: float,
 new_mid: float, new_treble: float, new_centroid: int
-, new_spread: int, new_flux: float, new_norm_flux:float, new_flatness: float,
+, new_spread: int, new_flux: float, new_norm_flux:float,
 new_rms:float, new_envelope: float, new_envelope_slope:float, new_is_silent: bool) -> void:
 	
 	loudness = new_loudness
@@ -33,7 +32,6 @@ new_rms:float, new_envelope: float, new_envelope_slope:float, new_is_silent: boo
 	spread = new_spread
 	flux = new_flux
 	norm_flux = new_norm_flux
-	flatness = new_flatness
 	rms = new_rms
 	envelope = new_envelope
 	envelope_slope = new_envelope_slope
@@ -52,7 +50,6 @@ func update_shader_parameters() -> void:
 	RenderingServer.global_shader_parameter_set("current_spread", spread)
 	RenderingServer.global_shader_parameter_set("current_flux", flux)
 	RenderingServer.global_shader_parameter_set("current_norm_flux", norm_flux)
-	RenderingServer.global_shader_parameter_set("current_flatness", flatness)
 	RenderingServer.global_shader_parameter_set("current_rms", rms)
 	RenderingServer.global_shader_parameter_set("current_envelope", envelope)
 	RenderingServer.global_shader_parameter_set("current_envelope_slope", envelope_slope)
