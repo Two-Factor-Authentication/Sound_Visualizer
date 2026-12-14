@@ -11,6 +11,7 @@
 #include <vector>
 #include <utility>
 #include <chrono>
+#include <type_traits>
 
 // Maximum number of unconsumed feature frames
 static constexpr size_t MAX_FEATURE_FRAMES = 512;
@@ -37,6 +38,46 @@ static constexpr float TIMING_SMOOTHING = 0.05f;
 
 // Window advances by window_size / HOP_DIVISOR samples per spectrum
 static constexpr int HOP_DIVISOR = 4;
+
+// ============================================================
+// Benchmarking
+// ============================================================
+
+// Keeps a smoothed time and the slowest sample
+static void record_timing(TimingStats &stats, std::chrono::steady_clock::duration elapsed)
+{
+    const float elapsed_us = std::chrono::duration<float, std::micro>(elapsed).count();
+
+    // Starts the average at the first sample
+    if (stats.sample_count == 0)
+    {
+        stats.smoothed_time = elapsed_us;
+    }
+    else
+    {
+        stats.smoothed_time += (elapsed_us - stats.smoothed_time) * TIMING_SMOOTHING;
+    }
+    stats.max_time = std::max(stats.max_time, elapsed_us);
+    ++stats.sample_count;
+}
+
+// Times one calculation and returns its result when it has one
+template <typename T>
+static auto measure_time(TimingStats &stats, T calculate)
+{
+    const auto start = std::chrono::steady_clock::now();
+    if constexpr (std::is_void_v<decltype(calculate())>)
+    {
+        calculate();
+        record_timing(stats, std::chrono::steady_clock::now() - start);
+    }
+    else
+    {
+        const auto result = calculate();
+        record_timing(stats, std::chrono::steady_clock::now() - start);
+        return result;
+    }
+}
 
 // ============================================================
 // DSP helpers
@@ -207,11 +248,7 @@ static float spectral_flatness(const std::vector<float> &magnitudes)
 void AudioAnalyzer::_bind_methods()
 {
     // Diagnostics
-    ClassDB::bind_method(D_METHOD("get_process_time_us"), &AudioAnalyzer::get_process_time_us);
-    ClassDB::bind_method(D_METHOD("get_process_time_max_us"), &AudioAnalyzer::get_process_time_max_us);
-    ClassDB::bind_method(D_METHOD("get_windowing_time_us"), &AudioAnalyzer::get_windowing_time_us);
-    ClassDB::bind_method(D_METHOD("get_fft_time_us"), &AudioAnalyzer::get_fft_time_us);
-    ClassDB::bind_method(D_METHOD("get_magnitude_time_us"), &AudioAnalyzer::get_magnitude_time_us);
+    ClassDB::bind_method(D_METHOD("get_profiling_stats"), &AudioAnalyzer::get_profiling_stats);
 
     // Properties
     ClassDB::bind_method(D_METHOD("set_bus_name", "name"), &AudioAnalyzer::set_bus_name);
@@ -342,35 +379,46 @@ void AudioAnalyzer::_process(double delta)
     }
     PackedVector2Array frames = capture->get_buffer(waiting);
 
-    // Starts timing the analysis
-    auto start = std::chrono::steady_clock::now();
+    // Times the analysis after fetching the audio
+    measure_time(update_timing, [this, &frames] {
+        // Queues the new samples, the window advances in hops
+        queue_samples(frames);
 
-    // Queues the new samples, the window advances in hops
-    queue_samples(frames);
+        // Peak
+        peak = calculate_peak(frames);
 
-    // Peak
-    peak = calculate_peak(frames);
-
-    // Processes all full hops of queued samples
-    process_hops();
-
-    // Stops timing, keeps a running average and the slowest run
-    std::chrono::duration<float, std::micro> elapsed = std::chrono::steady_clock::now() - start;
-    float elapsed_us = elapsed.count();
-    if (process_time_us == 0.f)
-    {
-        process_time_us = elapsed_us;
-    }
-    else
-    {
-        process_time_us += (elapsed_us - process_time_us) * TIMING_SMOOTHING;
-    }
-    process_time_max_us = std::max(process_time_max_us, elapsed_us);
+        // Processes all full hops of queued samples
+        process_hops();
+    });
 }
 
 // ============================================================
 // Public API
 // ============================================================
+
+// Builds and sends the timing stats
+Dictionary AudioAnalyzer::get_profiling_stats() const
+{
+    Dictionary report;
+    const auto add_stage = [&report](const char *name, const TimingStats &stats) {
+        Dictionary stage;
+        stage["sample_count"] = stats.sample_count;
+        stage["smoothed_us"] = stats.smoothed_time;
+        stage["max_us"] = stats.max_time;
+        report[name] = stage;
+    };
+
+    add_stage("update", update_timing);
+    add_stage("windowing", windowing_timing);
+    add_stage("fft", fft_timing);
+    add_stage("magnitudes", magnitude_timing);
+    add_stage("centroid", centroid_timing);
+    add_stage("spread", spread_timing);
+    add_stage("flatness", flatness_timing);
+    add_stage("flux", flux_timing);
+    add_stage("normalized_flux", normalized_flux_timing);
+    return report;
+}
 
 void AudioAnalyzer::set_bus_name(const String &n)
 {
@@ -527,8 +575,12 @@ bool AudioAnalyzer::process_hops()
         compute_spectrum();
         if (has_previous_spectrum)
         {
-            flux = spectral_flux(magnitudes, previous_magnitudes);
-            normalized_flux = normalized_spectral_flux(magnitudes, previous_magnitudes);
+            flux = measure_time(flux_timing, [this] {
+                return spectral_flux(magnitudes, previous_magnitudes);
+            });
+            normalized_flux = measure_time(normalized_flux_timing, [this] {
+                return normalized_spectral_flux(magnitudes, previous_magnitudes);
+            });
         }
         else
         {
@@ -557,48 +609,32 @@ bool AudioAnalyzer::process_hops()
 // Window, FFT and magnitudes for the current window
 void AudioAnalyzer::compute_spectrum()
 {
-    const auto start = std::chrono::steady_clock::now();
-
     // Applies Hann window and reorders samples for FFT
-    for (int i = 0; i < window_size; i++)
-    {
-        const float windowed_sample = window[i] * hann_coefficients[i];
-        fft.set_sample(i, windowed_sample);
-    }
-
-    const auto windowing_end = std::chrono::steady_clock::now();
+    measure_time(windowing_timing, [this] {
+        for (int i = 0; i < window_size; i++)
+        {
+            const float windowed_sample = window[i] * hann_coefficients[i];
+            fft.set_sample(i, windowed_sample);
+        }
+    });
 
     // Turns samples into frequency bins
-    fft.transform();
-
-    const auto fft_end = std::chrono::steady_clock::now();
-
-    const auto &spectrum = fft.get_buffer();
+    measure_time(fft_timing, [this] {
+        fft.transform();
+    });
 
     // Keeps first half only (mirror of second half)
-    for (int k = 0; k < window_size / 2; k++)
-    {
-        const float real = spectrum[k].real();
-        const float imag = spectrum[k].imag();
-        const float magnitude = std::sqrt(real * real + imag * imag);
-        // Bin k is at k * sample_rate / window_size Hz
-        magnitudes[k] = magnitude * spectrum_scale;
-    }
-
-    const auto magnitude_end = std::chrono::steady_clock::now();
-
-    const float windowing_us =
-        std::chrono::duration<float, std::micro>(windowing_end - start).count();
-
-    const float fft_us =
-        std::chrono::duration<float, std::micro>(fft_end - windowing_end).count();
-
-    const float magnitude_us =
-        std::chrono::duration<float, std::micro>(magnitude_end - fft_end).count();
-
-    windowing_time_us += (windowing_us - windowing_time_us) * TIMING_SMOOTHING;
-    fft_time_us += (fft_us - fft_time_us) * TIMING_SMOOTHING;
-    magnitude_time_us += (magnitude_us - magnitude_time_us) * TIMING_SMOOTHING;
+    measure_time(magnitude_timing, [this] {
+        const auto &spectrum = fft.get_buffer();
+        for (int k = 0; k < window_size / 2; k++)
+        {
+            const float real = spectrum[k].real();
+            const float imag = spectrum[k].imag();
+            const float magnitude = std::sqrt(real * real + imag * imag);
+            // Bin k is at k * sample_rate / window_size Hz
+            magnitudes[k] = magnitude * spectrum_scale;
+        }
+    });
 }
 
 // Updates spectral calculations, band levels and levels
@@ -612,9 +648,15 @@ void AudioAnalyzer::update_features()
     if (loudness > 0.f)
     {
         float bin_hz = get_bin_hz();
-        centroid = spectral_centroid(magnitudes, bin_hz);
-        spread = spectral_spread(magnitudes, bin_hz, centroid);
-        flatness = spectral_flatness(magnitudes);
+        centroid = measure_time(centroid_timing, [this, bin_hz] {
+            return spectral_centroid(magnitudes, bin_hz);
+        });
+        spread = measure_time(spread_timing, [this, bin_hz] {
+            return spectral_spread(magnitudes, bin_hz, centroid);
+        });
+        flatness = measure_time(flatness_timing, [this] {
+            return spectral_flatness(magnitudes);
+        });
     }
     else
     {
@@ -741,11 +783,15 @@ void AudioAnalyzer::reset_state()
     std::fill(window.begin(), window.end(), 0.f);
 
     // Restarts the timing measurement
-    process_time_us = 0.f;
-    process_time_max_us = 0.f;
-    windowing_time_us = 0.f;
-    fft_time_us = 0.f;
-    magnitude_time_us = 0.f;
+    update_timing = {};
+    windowing_timing = {};
+    fft_timing = {};
+    magnitude_timing = {};
+    centroid_timing = {};
+    spread_timing = {};
+    flatness_timing = {};
+    flux_timing = {};
+    normalized_flux_timing = {};
 }
 
 // Hann window, smooths samples to 0 at both edges

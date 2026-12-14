@@ -2,6 +2,7 @@
 #include <godot_cpp/classes/node.hpp>
 #include <godot_cpp/classes/audio_effect_capture.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 #include "fft.hpp"
 #include <vector>
 #include <complex>
@@ -28,6 +29,14 @@ struct AudioFeatures
     float bass = 0.f;
     float mid = 0.f;
     float treble = 0.f;
+};
+
+// Benchmarking tools
+struct TimingStats
+{
+    int sample_count = 0;
+    float smoothed_time = 0;  // us
+    float max_time = 0;       // us
 };
 
 class AudioAnalyzer : public Node {
@@ -72,11 +81,18 @@ private:
     float envelope = 0.f;
     float envelope_slope = 0.f;
 
-    float process_time_us = 0.f;     // Average time of one analysis in microseconds
-    float process_time_max_us = 0.f; // Slowest analysis since the last reset
-    float windowing_time_us = 0.f;
-    float fft_time_us = 0.f;
-    float magnitude_time_us = 0.f;
+    // One analysis update can process several hops
+    TimingStats update_timing;
+
+    // Timings per calculation
+    TimingStats windowing_timing;
+    TimingStats fft_timing;
+    TimingStats magnitude_timing;
+    TimingStats centroid_timing;
+    TimingStats spread_timing;
+    TimingStats flatness_timing;
+    TimingStats flux_timing;
+    TimingStats normalized_flux_timing;
 
     // Audio capture
     void find_capture();
@@ -146,9 +162,5 @@ public:
     Array consume_feature_frames();
 
     // Timing
-    float get_process_time_us() const { return process_time_us; }
-    float get_process_time_max_us() const { return process_time_max_us; }
-    float get_windowing_time_us() const { return windowing_time_us; }
-    float get_fft_time_us() const { return fft_time_us; }
-    float get_magnitude_time_us() const { return magnitude_time_us; }
+    Dictionary get_profiling_stats() const;
 };

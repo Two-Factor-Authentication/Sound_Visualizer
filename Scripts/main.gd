@@ -14,11 +14,22 @@ func print_benchmark():
 	frames_passed += 1
 	if frames_passed >= 60:
 		frames_passed = 0
-		print("avg %.0f us, max %.0f us" % [analyzer.get_process_time_us(), analyzer.get_process_time_max_us()])
-		print("Windowing: %.2f us | FFT: %.2f us | Magnitudes: %.2f us" % [
-			analyzer.get_windowing_time_us(),
-			analyzer.get_fft_time_us(),
-			analyzer.get_magnitude_time_us()
+		var stats: Dictionary = analyzer.get_profiling_stats()
+		print("Update (us/update): smoothed %.0f | max %.0f" % [
+			stats["update"]["smoothed_us"],
+			stats["update"]["max_us"]
+		])
+		print("Spectrum (us/hop): windowing %.2f | FFT %.2f | magnitudes %.2f" % [
+			stats["windowing"]["smoothed_us"],
+			stats["fft"]["smoothed_us"],
+			stats["magnitudes"]["smoothed_us"]
+		])
+		print("Spectral (us/call): centroid %.2f | spread %.2f | flatness %.2f | flux %.2f | normalized flux %.2f" % [
+			stats["centroid"]["smoothed_us"],
+			stats["spread"]["smoothed_us"],
+			stats["flatness"]["smoothed_us"],
+			stats["flux"]["smoothed_us"],
+			stats["normalized_flux"]["smoothed_us"]
 		])
 
 func print_levels():
