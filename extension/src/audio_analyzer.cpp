@@ -1,8 +1,6 @@
 #include "audio_analyzer.h"
-#include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/audio_server.hpp>
-#include <godot_cpp/core/property_info.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 
 #include <cmath>
@@ -196,96 +194,12 @@ static FluxResults spectral_fluxes(const std::vector<float> &magnitudes, const s
 }
 
 // ============================================================
-// Godot integration
-// ============================================================
-
-void AudioAnalyzer::_bind_methods()
-{
-    // Diagnostics
-    ClassDB::bind_method(D_METHOD("get_profiling_stats"), &AudioAnalyzer::get_profiling_stats);
-    ClassDB::bind_method(D_METHOD("reset_report_peaks"), &AudioAnalyzer::reset_report_peaks);
-
-    // Properties
-    ClassDB::bind_method(D_METHOD("set_bus_name", "name"), &AudioAnalyzer::set_bus_name);
-    ClassDB::bind_method(D_METHOD("get_bus_name"), &AudioAnalyzer::get_bus_name);
-    ADD_PROPERTY(
-        PropertyInfo(Variant::STRING, "bus_name"),
-        "set_bus_name", "get_bus_name");
-
-    ClassDB::bind_method(D_METHOD("set_window_size", "size"), &AudioAnalyzer::set_window_size);
-    ClassDB::bind_method(D_METHOD("get_window_size"), &AudioAnalyzer::get_window_size);
-    ADD_PROPERTY(
-        PropertyInfo(Variant::INT, "window_size", PROPERTY_HINT_ENUM, "512:512,1024:1024,2048:2048,4096:4096,8192:8192"),
-        "set_window_size", "get_window_size");
-
-    ClassDB::bind_method(D_METHOD("set_db_floor", "db"), &AudioAnalyzer::set_db_floor);
-    ClassDB::bind_method(D_METHOD("get_db_floor"), &AudioAnalyzer::get_db_floor);
-    ADD_PROPERTY(
-        PropertyInfo(Variant::FLOAT, "db_floor", PROPERTY_HINT_RANGE, "-100,-10,1,suffix:dB"),
-        "set_db_floor", "get_db_floor");
-    
-    // Levels
-    ClassDB::bind_method(D_METHOD("get_loudness"), &AudioAnalyzer::get_loudness);
-    ClassDB::bind_method(D_METHOD("get_envelope"), &AudioAnalyzer::get_envelope);
-    ClassDB::bind_method(D_METHOD("get_envelope_slope"), &AudioAnalyzer::get_envelope_slope);
-    ClassDB::bind_method(D_METHOD("get_rms"), &AudioAnalyzer::get_rms);
-    ClassDB::bind_method(D_METHOD("get_peak"), &AudioAnalyzer::get_peak);
-    ClassDB::bind_method(D_METHOD("is_silent"), &AudioAnalyzer::is_silent);
-
-    // Spectrum
-    ClassDB::bind_method(D_METHOD("get_magnitudes"), &AudioAnalyzer::get_magnitudes);
-    ClassDB::bind_method(D_METHOD("get_bin_hz"), &AudioAnalyzer::get_bin_hz);
-    ClassDB::bind_method(D_METHOD("get_centroid"), &AudioAnalyzer::get_centroid);
-    ClassDB::bind_method(D_METHOD("get_spread"), &AudioAnalyzer::get_spread);
-    ClassDB::bind_method(D_METHOD("get_flux"), &AudioAnalyzer::get_flux);
-    ClassDB::bind_method(D_METHOD("get_normalized_flux"), &AudioAnalyzer::get_normalized_flux);
-    
-    // Bands
-    ClassDB::bind_method(D_METHOD("get_bass"), &AudioAnalyzer::get_bass);
-    ClassDB::bind_method(D_METHOD("get_mid"), &AudioAnalyzer::get_mid);
-    ClassDB::bind_method(D_METHOD("get_treble"), &AudioAnalyzer::get_treble);
-
-    // Feature frames
-    ClassDB::bind_method(D_METHOD("consume_feature_frames"), &AudioAnalyzer::consume_feature_frames);
-}
-
-void AudioAnalyzer::_validate_property(PropertyInfo &p_property) const
-{
-    if (p_property.name == StringName("bus_name"))
-    {
-        // Checks AudioServer instance
-        AudioServer *as = AudioServer::get_singleton();
-        if (as == nullptr)
-        {
-            return;
-        }
-
-        // Creates bus list
-        String options;
-        int bus_count = as->get_bus_count();
-        for (int i = 0; i < bus_count; i++)
-        {
-            if (i > 0)
-            {
-                options += ",";
-            }
-            options += as->get_bus_name(i);
-        }
-
-        // Applies bus list as enum hint
-        p_property.hint = PROPERTY_HINT_ENUM;
-        p_property.hint_string = options;
-    }
-}
-
-// ============================================================
 // Lifecycle
 // ============================================================
 
 AudioAnalyzer::AudioAnalyzer()
 {
     resize_buffers();
-    feature_frames.resize(MAX_FEATURE_FRAMES);
 }
 
 void AudioAnalyzer::_ready()
@@ -443,41 +357,6 @@ int AudioAnalyzer::hop_size() const
     return window_size / HOP_DIVISOR;
 }
 
-// Returns all queued feature frames and clears the buffer
-Array AudioAnalyzer::consume_feature_frames()
-{
-    Array frames;
-    frames.resize(feature_count);
-    size_t feature_size = feature_frames.size();
-
-    for (size_t i = 0; i < feature_count; i++)
-    {
-        size_t read_slot = (feature_head + i) % feature_size;
-        const AudioFeatures &frame = feature_frames[read_slot];
-
-        Dictionary data;
-        data["timestamp"] = frame.timestamp;
-        data["silent"] = frame.silent;
-        data["rms"] = frame.rms;
-        data["loudness"] = frame.loudness;
-        data["envelope"] = frame.envelope;
-        data["envelope_slope"] = frame.envelope_slope;
-        data["centroid"] = frame.centroid;
-        data["spread"] = frame.spread;
-        data["flux"] = frame.flux;
-        data["normalized_flux"] = frame.normalized_flux;
-        data["bass"] = frame.bass;
-        data["mid"] = frame.mid;
-        data["treble"] = frame.treble;
-
-        frames[i] = data;
-    }
-
-    feature_head = 0;
-    feature_count = 0;
-    return frames;
-}
-
 // ============================================================
 // Audio capture
 // ============================================================
@@ -555,49 +434,55 @@ int AudioAnalyzer::process_hops()
     while ( offset + hop <= pending.size())
     {
         measure_time(hop_timing, [this, offset, hop] {
-            advance_window(offset);
-            magnitudes.swap(previous_magnitudes);
-            compute_spectrum();
-
-            float magnitude_sum = 0;
-            for (size_t k = 1; k < magnitudes.size(); k++)
-            {
-                magnitude_sum += magnitudes[k];
-            }
-
-            // Quiet hops still save their spectrum for the next hop
-            double hop_energy_sum = 0;
-            for (double hop_energy : hop_energies) { hop_energy_sum += hop_energy; }
-            rms = static_cast<float>(std::sqrt(hop_energy_sum / window_size));
-            loudness = calculate_loudness(rms, db_floor);
-            if (has_previous_spectrum && loudness > 0.f)
-            {
-                const auto flux_results = measure_time(flux_timing, [this, magnitude_sum] {
-                    return spectral_fluxes(magnitudes, previous_magnitudes, magnitude_sum, previous_magnitude_sum);
-                });
-                flux = flux_results.raw_flux;
-                normalized_flux = flux_results.normalized_flux;
-            }
-            else
-            {
-                flux = 0.f;
-                normalized_flux = 0.f;
-            }
-
-            // Updates and stores features for every spectrum
-            update_features(magnitude_sum);
-            update_envelope();
-            processed_samples += hop;
-            store_features();
-
-            previous_magnitude_sum = magnitude_sum;
-            has_previous_spectrum = true;
+            process_hop(offset, hop);
         });
         offset += hop;
         ++hops_processed;
     }
     pending.erase(pending.begin(), pending.begin() + offset);
     return hops_processed;
+}
+
+// Runs one hop and saves its features
+void AudioAnalyzer::process_hop(size_t offset, size_t hop)
+{
+    advance_window(offset);
+    magnitudes.swap(previous_magnitudes);
+    compute_spectrum();
+
+    float magnitude_sum = 0;
+    for (size_t k = 1; k < magnitudes.size(); k++)
+    {
+        magnitude_sum += magnitudes[k];
+    }
+
+    double hop_energy_sum = 0;
+    for (double hop_energy : hop_energies) { hop_energy_sum += hop_energy; }
+    rms = static_cast<float>(std::sqrt(hop_energy_sum / window_size));
+    loudness = calculate_loudness(rms, db_floor);
+    if (has_previous_spectrum && loudness > 0.f)
+    {
+        const auto flux_results = measure_time(flux_timing, [this, magnitude_sum] {
+            return spectral_fluxes(magnitudes, previous_magnitudes, magnitude_sum, previous_magnitude_sum);
+        });
+        flux = flux_results.raw_flux;
+        normalized_flux = flux_results.normalized_flux;
+    }
+    else
+    {
+        flux = 0.f;
+        normalized_flux = 0.f;
+    }
+
+    // Updates and stores features for every spectrum
+    update_centroid_spread_and_bands(magnitude_sum);
+    update_envelope();
+    processed_samples += hop;
+    store_features();
+
+    // Quiet hops still save their spectrum for the next hop
+    previous_magnitude_sum = magnitude_sum;
+    has_previous_spectrum = true;
 }
 
 // ============================================================
@@ -638,7 +523,7 @@ void AudioAnalyzer::compute_spectrum()
 }
 
 // Updates centroid, spread and band levels
-void AudioAnalyzer::update_features(float magnitude_sum)
+void AudioAnalyzer::update_centroid_spread_and_bands(float magnitude_sum)
 {
     // Spectral calculations
     if (loudness > 0.f)
@@ -680,6 +565,37 @@ void AudioAnalyzer::update_envelope()
     envelope_slope = (envelope - previous_envelope) / dt;
 }
 
+AudioAnalyzer::FeatureQueue::FeatureQueue() : frames(MAX_FEATURE_FRAMES)
+{
+}
+
+void AudioAnalyzer::FeatureQueue::push(const AudioFeatures &frame)
+{
+    const size_t capacity = frames.size();
+    const size_t write_slot = (head + count) % capacity;
+    frames[write_slot] = frame;
+
+    if (count < capacity)
+    {
+        ++count;
+    }
+    else
+    {
+        head = (head + 1) % capacity;
+    }
+}
+
+void AudioAnalyzer::FeatureQueue::clear()
+{
+    head = 0;
+    count = 0;
+}
+
+const AudioFeatures &AudioAnalyzer::FeatureQueue::operator[](size_t index) const
+{
+    return frames[(head + index) % frames.size()];
+}
+
 // Stores the features of the current analysis hop
 void AudioAnalyzer::store_features()
 {
@@ -700,15 +616,39 @@ void AudioAnalyzer::store_features()
     frame.mid = mid;
     frame.treble = treble;
 
-    size_t write_slot = (feature_head + feature_count) % feature_frames.size();
+    feature_frames.push(frame);
+}
 
-    feature_frames[write_slot] = frame;
-    if (feature_count < feature_frames.size())
+// Returns all queued feature frames and clears the buffer
+Array AudioAnalyzer::consume_feature_frames()
+{
+    Array frames;
+    frames.resize(feature_frames.size());
+
+    for (size_t i = 0; i < feature_frames.size(); i++)
     {
-        feature_count++;
-    } else {
-        feature_head = (feature_head + 1) % feature_frames.size();
+        const AudioFeatures &frame = feature_frames[i];
+
+        Dictionary data;
+        data["timestamp"] = frame.timestamp;
+        data["silent"] = frame.silent;
+        data["rms"] = frame.rms;
+        data["loudness"] = frame.loudness;
+        data["envelope"] = frame.envelope;
+        data["envelope_slope"] = frame.envelope_slope;
+        data["centroid"] = frame.centroid;
+        data["spread"] = frame.spread;
+        data["flux"] = frame.flux;
+        data["normalized_flux"] = frame.normalized_flux;
+        data["bass"] = frame.bass;
+        data["mid"] = frame.mid;
+        data["treble"] = frame.treble;
+
+        frames[i] = data;
     }
+
+    feature_frames.clear();
+    return frames;
 }
 
 // Converts a frequency to its nearest bin
@@ -767,8 +707,7 @@ void AudioAnalyzer::reset_state()
     has_previous_spectrum = false;
 
     pending.clear();
-    feature_head = 0;
-    feature_count = 0;
+    feature_frames.clear();
     processed_samples = 0;
 
     previous_magnitude_sum = 0.f;
