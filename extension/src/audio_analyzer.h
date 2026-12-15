@@ -71,6 +71,7 @@ private:
     std::vector<float> hann_coefficients;       // Weights that fade the window edges to 0
     std::vector<float> magnitudes;              // Strength of each frequency bin (first half)
     std::vector<float> previous_magnitudes;
+    float previous_magnitude_sum = 0.f;
     std::vector<AudioFeatures> feature_frames;  // Features waiting to be consumed
     uint64_t processed_samples = 0;             // Total samples advanced through hops
     bool has_previous_spectrum = false;
@@ -90,7 +91,6 @@ private:
     TimingStats centroid_timing;
     TimingStats spread_timing;
     TimingStats flux_timing;
-    TimingStats normalized_flux_timing;
 
     // Audio capture
     void find_capture();
@@ -102,7 +102,7 @@ private:
 
     // Spectrum and features
     void compute_spectrum();
-    void update_features();
+    void update_features(float magnitude_sum);
     int hz_to_bin(float freq) const;
     float band_level(float low_freq, float high_freq) const;
     void store_features();

@@ -28,11 +28,10 @@ func print_benchmark():
 			stats["fft"]["smoothed_us"],
 			stats["magnitudes"]["smoothed_us"]
 		])
-		print("Spectral (us/call): centroid %.2f | spread %.2f | flux %.2f | normalized flux %.2f\n" % [
+		print("Spectral (us/call): centroid %.2f | spread %.2f | flux %.2f\n" % [
 			stats["centroid"]["smoothed_us"],
 			stats["spread"]["smoothed_us"],
-			stats["flux"]["smoothed_us"],
-			stats["normalized_flux"]["smoothed_us"]
+			stats["flux"]["smoothed_us"]
 		])
 		analyzer.reset_report_peaks()
 

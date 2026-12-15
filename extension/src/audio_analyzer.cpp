@@ -142,29 +142,25 @@ static float sum_of_bins(const std::vector<float> &magnitudes, int first_bin, in
 }
 
 // Average frequency weighted by each bin's strength
-static float spectral_centroid(const std::vector<float> &magnitudes, float bin_hz)
+static float spectral_centroid(const std::vector<float> &magnitudes, float bin_hz, float total_magnitude)
 {
-    float total_magnitude = 0.f;
     float weighted_freq_sum = 0.f;
     for (size_t k = 1; k < magnitudes.size(); k++)
     {
         float bin_freq = k * bin_hz;
-        total_magnitude += magnitudes[k];
         weighted_freq_sum += bin_freq * magnitudes[k];
     }
     if ( total_magnitude <= MIN_LEVEL ) { return 0;}
     return weighted_freq_sum / total_magnitude;
 }
 
-static float spectral_spread(const std::vector<float> &magnitudes, float bin_hz, float centroid)
+static float spectral_spread(const std::vector<float> &magnitudes, float bin_hz, float centroid, float total_magnitude)
 {
-    float total_magnitude = 0.f;
     float weighted_squared_diff_sum = 0.f;
     for (size_t k = 1; k < magnitudes.size(); k++)
     {
         float bin_freq = k * bin_hz;
         float diff = bin_freq - centroid;
-        total_magnitude += magnitudes[k];
         weighted_squared_diff_sum += diff * diff * magnitudes[k];
     }
     if (total_magnitude <= MIN_LEVEL) { return 0.f; }
@@ -185,32 +181,32 @@ static float spectral_flux(const std::vector<float> &magnitudes, const std::vect
     return flux;
 }
 
-// Measures spectral changes independently of overall amplitude
-static float normalized_spectral_flux(const std::vector<float> &magnitudes, const std::vector<float> &previous_magnitudes)
+struct FluxResults
 {
-    float total_magnitude = 0.f;
-    float previous_total_magnitude = 0.f;
+    float raw_flux = 0.f;
+    float normalized_flux = 0.f;
+};
 
-    for (size_t k = 1; k < magnitudes.size(); k++)
-    {
-        total_magnitude += magnitudes[k];
-        previous_total_magnitude += previous_magnitudes[k];
-    }
-
+static FluxResults spectral_fluxes(const std::vector<float> &magnitudes, const std::vector<float> &previous_magnitudes, float total_magnitude, float previous_total_magnitude)
+{
+    FluxResults FR;
     if (total_magnitude <= MIN_LEVEL || previous_total_magnitude <= MIN_LEVEL)
-    { return 0.f; }
-
-    float flux = 0.f;
-
-    for (size_t k = 1; k < magnitudes.size(); k++)
     {
-        float current = magnitudes[k] / total_magnitude;
-        float previous = previous_magnitudes[k] / previous_total_magnitude;
-        float diff = current - previous;
-        flux += std::max(diff, 0.f);
+        FR.raw_flux = spectral_flux(magnitudes, previous_magnitudes);
+    } else {
+        for (size_t k = 1; k < magnitudes.size(); k++)
+        {
+            float current = magnitudes[k];
+            float previous = previous_magnitudes[k];
+            float norm_current = current / total_magnitude;
+            float norm_previous = previous / previous_total_magnitude;
+            float diff = current - previous;
+            float norm_diff = norm_current - norm_previous;
+            FR.raw_flux += std::max(diff, 0.f);
+            FR.normalized_flux += std::max(norm_diff, 0.f);
+        }
     }
-
-    return flux;
+    return FR;
 }
 
 // ============================================================
@@ -389,7 +385,6 @@ Dictionary AudioAnalyzer::get_profiling_stats() const
     add_stage("centroid", centroid_timing);
     add_stage("spread", spread_timing);
     add_stage("flux", flux_timing);
-    add_stage("normalized_flux", normalized_flux_timing);
     return report;
 }
 
@@ -555,15 +550,25 @@ bool AudioAnalyzer::process_hops()
     {
         measure_time(hop_timing, [this, offset, hop] {
             advance_window(offset);
+            magnitudes.swap(previous_magnitudes);
             compute_spectrum();
-            if (has_previous_spectrum)
+
+            float magnitude_sum = 0;
+            for (size_t k = 1; k < magnitudes.size(); k++)
             {
-                flux = measure_time(flux_timing, [this] {
-                    return spectral_flux(magnitudes, previous_magnitudes);
+                magnitude_sum += magnitudes[k];
+            }
+
+            // Quiet hops still save their spectrum for the next hop
+            rms = calculate_rms(window);
+            loudness = calculate_loudness(rms, db_floor);
+            if (has_previous_spectrum && loudness > 0.f)
+            {
+                const auto flux_results = measure_time(flux_timing, [this, magnitude_sum] {
+                    return spectral_fluxes(magnitudes, previous_magnitudes, magnitude_sum, previous_magnitude_sum);
                 });
-                normalized_flux = measure_time(normalized_flux_timing, [this] {
-                    return normalized_spectral_flux(magnitudes, previous_magnitudes);
-                });
+                flux = flux_results.raw_flux;
+                normalized_flux = flux_results.normalized_flux;
             }
             else
             {
@@ -572,12 +577,12 @@ bool AudioAnalyzer::process_hops()
             }
 
             // Updates and stores features for every spectrum
-            update_features();
+            update_features(magnitude_sum);
             update_envelope();
             processed_samples += hop;
             store_features();
 
-            previous_magnitudes = magnitudes;
+            previous_magnitude_sum = magnitude_sum;
             has_previous_spectrum = true;
         });
         offset += hop;
@@ -623,30 +628,24 @@ void AudioAnalyzer::compute_spectrum()
     });
 }
 
-// Updates spectral calculations, band levels and levels
-void AudioAnalyzer::update_features()
+// Updates centroid, spread and band levels
+void AudioAnalyzer::update_features(float magnitude_sum)
 {
-    // Levels
-    rms = calculate_rms(window);
-    loudness = calculate_loudness(rms, db_floor);
-
     // Spectral calculations
     if (loudness > 0.f)
     {
         float bin_hz = get_bin_hz();
-        centroid = measure_time(centroid_timing, [this, bin_hz] {
-            return spectral_centroid(magnitudes, bin_hz);
+        centroid = measure_time(centroid_timing, [this, bin_hz, magnitude_sum] {
+            return spectral_centroid(magnitudes, bin_hz, magnitude_sum);
         });
-        spread = measure_time(spread_timing, [this, bin_hz] {
-            return spectral_spread(magnitudes, bin_hz, centroid);
+        spread = measure_time(spread_timing, [this, bin_hz, magnitude_sum] {
+            return spectral_spread(magnitudes, bin_hz, centroid, magnitude_sum);
         });
     }
     else
     {
         centroid = 0.f;
         spread = 0.f;
-        flux = 0.f;
-        normalized_flux = 0.f;
     }
 
     // Band levels
@@ -758,6 +757,7 @@ void AudioAnalyzer::reset_state()
     feature_frames.clear();
     processed_samples = 0;
 
+    previous_magnitude_sum = 0.f;
     std::fill(previous_magnitudes.begin(), previous_magnitudes.end(), 0.f);
     std::fill(magnitudes.begin(), magnitudes.end(), 0.f);
     std::fill(window.begin(), window.end(), 0.f);
@@ -771,7 +771,6 @@ void AudioAnalyzer::reset_state()
     centroid_timing = {};
     spread_timing = {};
     flux_timing = {};
-    normalized_flux_timing = {};
 }
 
 // Hann window, smooths samples to 0 at both edges
