@@ -79,6 +79,8 @@ private:
     std::vector<float> previous_magnitudes;
     float previous_magnitude_sum = 0.f;
     std::vector<AudioFeatures> feature_frames;  // Features waiting to be consumed
+    size_t feature_head = 0;                    // Oldest unread frame
+    size_t feature_count = 0;                   // Number of unused frames
     uint64_t processed_samples = 0;             // Total samples advanced through hops
     bool has_previous_spectrum = false;
     float sample_rate = 0.f;                    // Hz

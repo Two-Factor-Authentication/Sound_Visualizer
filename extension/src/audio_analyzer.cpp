@@ -285,6 +285,7 @@ void AudioAnalyzer::_validate_property(PropertyInfo &p_property) const
 AudioAnalyzer::AudioAnalyzer()
 {
     resize_buffers();
+    feature_frames.resize(MAX_FEATURE_FRAMES);
 }
 
 void AudioAnalyzer::_ready()
@@ -446,11 +447,13 @@ int AudioAnalyzer::hop_size() const
 Array AudioAnalyzer::consume_feature_frames()
 {
     Array frames;
-    frames.resize(feature_frames.size());
+    frames.resize(feature_count);
+    size_t feature_size = feature_frames.size();
 
-    for (size_t i = 0; i < feature_frames.size(); i++)
+    for (size_t i = 0; i < feature_count; i++)
     {
-        const AudioFeatures &frame = feature_frames[i];
+        size_t read_slot = (feature_head + i) % feature_size;
+        const AudioFeatures &frame = feature_frames[read_slot];
 
         Dictionary data;
         data["timestamp"] = frame.timestamp;
@@ -470,7 +473,8 @@ Array AudioAnalyzer::consume_feature_frames()
         frames[i] = data;
     }
 
-    feature_frames.clear();
+    feature_head = 0;
+    feature_count = 0;
     return frames;
 }
 
@@ -696,11 +700,15 @@ void AudioAnalyzer::store_features()
     frame.mid = mid;
     frame.treble = treble;
 
-    // Discards the oldest frame if the buffer is full
-    if (feature_frames.size() >= MAX_FEATURE_FRAMES)
-    { feature_frames.erase(feature_frames.begin()); }
+    size_t write_slot = (feature_head + feature_count) % feature_frames.size();
 
-    feature_frames.push_back(frame);
+    feature_frames[write_slot] = frame;
+    if (feature_count < feature_frames.size())
+    {
+        feature_count++;
+    } else {
+        feature_head = (feature_head + 1) % feature_frames.size();
+    }
 }
 
 // Converts a frequency to its nearest bin
@@ -759,7 +767,8 @@ void AudioAnalyzer::reset_state()
     has_previous_spectrum = false;
 
     pending.clear();
-    feature_frames.clear();
+    feature_head = 0;
+    feature_count = 0;
     processed_samples = 0;
 
     previous_magnitude_sum = 0.f;
