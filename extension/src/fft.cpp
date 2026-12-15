@@ -28,37 +28,47 @@ static inline std::complex<float> complex_multiply(
     return c;
 }
 
-// Precomputed rotations for the FFT
+// Precomputes rotations for the FFT
 void Fft::build_twiddles()
 {
     twiddles.resize(size / 2);
     for (size_t k = 0; k < twiddles.size(); k++)
     {
-        // Rotation that lines up the second half with the first
         float angle = (-2 * PI * (float)k) / (float)size;
         std::complex<float> twiddle = std::polar(1.f, angle);
         twiddles[k] = twiddle;
     }
+    // Stores each stage's rotations together
+    ordered_twiddles.clear();
+    for (size_t len = 4; len <= size / 2; len *= 2)
+    {
+        size_t half = len / 2;
+        size_t stride = size / len;
+        for (size_t k = 0; k < half; k++)
+        {
+            ordered_twiddles.push_back(twiddles[k * stride]);
+        }
+    }
 }
 
-// Precomputated indices for bit reversal
+// Precomputes where each sample pair goes
 void Fft::build_bit_reverse()
 {
-    bit_reverse.resize(size);
+    const size_t half = size / 2;
+    bit_reverse.resize(half);
 
     size_t j = 0;
 
-    // Precomputes the reversed index of each sample
-    for (size_t i = 0; i < bit_reverse.size(); i++)
+    for (size_t i = 0; i < half; i++)
     {
         bit_reverse[i] = j;
 
-        // Adds 1 to j, counting backwards from the top bit
-        size_t bit = size >> 1;
+        // Counts up starting at the highest bit
+        size_t bit = half >> 1;
         while ((j & bit) != 0)
         {
             j ^= bit;   // Flips 1 to 0
-            bit >>= 1;  // Moves to next bit right
+            bit >>= 1;  // Moves one bit right
         }
         j |= bit;       // Flips 0 to 1
     }
@@ -79,41 +89,68 @@ void Fft::transform()
 {
     if (size < 2)
     { return; }
-
     const size_t batch_size = packed_buf.size();
 
-    // Butterfly operation
-    // Each stage merges neighboring finished groups into groups twice as big
-    // Grows group size from 2 up to the full buffer size
-    for (size_t len = 2; len <= batch_size; len *= 2)
+    // Four input samples need only one butterfly
+    if (batch_size == 2)
     {
-        // Size of each already finished half
-        size_t half = len / 2;
-        // Rotation for this step
-        size_t stride = size / len;
+        for (size_t i = 0; i + 1 < batch_size; i += 2)
+        {
+            std::complex<float> u = packed_buf[i];
+            std::complex<float> v = packed_buf[i + 1];
+            packed_buf[i] = u + v;
+            packed_buf[i + 1] = u - v;
+        }
+    }
 
-        // Goes through every group of this stage
+    // Runs the first two stages without storing the intermediate results
+    for (size_t i = 0; i + 3 < batch_size; i += 4)
+    {
+        std::complex<float> a = packed_buf[i];
+        std::complex<float> b = packed_buf[i + 1];
+        std::complex<float> c = packed_buf[i + 2];
+        std::complex<float> d = packed_buf[i + 3];
+        std::complex<float> ab_sum = a + b;
+        std::complex<float> ab_diff = a - b;
+        std::complex<float> cd_sum = c + d;
+        std::complex<float> cd_diff = c - d;
+        packed_buf[i] = ab_sum + cd_sum;
+        packed_buf[i + 2] = ab_sum - cd_sum;
+        std::complex<float> rotated_cd_diff = complex_multiply(cd_diff, ordered_twiddles[1]);
+        packed_buf[i + 1] = ab_diff + rotated_cd_diff;
+        packed_buf[i + 3] = ab_diff - rotated_cd_diff;
+    }
+
+    // Merges groups into bigger groups from length 8 onward
+    size_t offset = 2;  // Skips the two rotations for length 4
+    for (size_t len = 8; len <= batch_size; len *= 2)
+    {
+        size_t half = len / 2;
+        const auto* stage_twiddles = ordered_twiddles.data() + offset;
+
         for (size_t i = 0; i < batch_size; i += len)
         {
-            // Pairs element k of the first half with element k of the second half
+            // Pairs each value with the one in the same spot in the other half
             for (size_t k = 0; k < half; k++)
             {
-                std::complex<float> twiddle = twiddles[k * stride];
+                std::complex<float> twiddle = stage_twiddles[k];
 
-                // Reads both inputs
                 std::complex<float> u = packed_buf[i + k];
                 std::complex<float> v = complex_multiply(packed_buf[i + k + half], twiddle);
 
-                // Sum goes in first half
+                // Stores the sum in the first half and the difference in the second
                 packed_buf[i + k] = u + v;
-                // Difference in second
                 packed_buf[i + k + half] = u - v;
 
             }
         }
+        offset += half;
     }
+
+    // DC adds the even and odd sample sums
     spectrum[0].real(packed_buf[0].real() + packed_buf[0].imag());
     spectrum[0].imag(0);
+    // Nyquist subtracts the odd sum from the even sum
     spectrum[batch_size].real(packed_buf[0].real() - packed_buf[0].imag());
     spectrum[batch_size].imag(0);
 
