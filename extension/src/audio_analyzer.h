@@ -4,6 +4,7 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include "fft.hpp"
+#include <array>
 #include <vector>
 #include <complex>
 #include <cstdint>
@@ -42,6 +43,9 @@ class AudioAnalyzer : public Node {
     GDCLASS(AudioAnalyzer, Node)
 
 private:
+    // Window holds this many hops
+    static constexpr int HOP_DIVISOR = 4;
+
     // Audio source
     String bus_name = "Music";
     Ref<AudioEffectCapture> capture;
@@ -66,6 +70,8 @@ private:
     int window_size = 2048; // Samples per FFT, always a power of two
 
     // Analysis state
+    std::array<double, HOP_DIVISOR> hop_energies = {};       // Sum of squared samples per hop
+    size_t next_energy_slot = 0;
     std::vector<float> window;                  // Newest window_size mono samples, oldest first
     std::vector<float> pending;                 // Mono samples waiting for the next hop
     std::vector<float> hann_coefficients;       // Weights that fade the window edges to 0

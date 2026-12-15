@@ -8,6 +8,7 @@
 #include <cmath>
 #include <algorithm>
 #include <complex>
+#include <cstring>
 #include <vector>
 #include <utility>
 #include <chrono>
@@ -35,9 +36,6 @@ static constexpr float TREBLE_HIGH_HZ = 16000.f;
 
 // How fast the running average follows new measurements
 static constexpr float TIMING_SMOOTHING = 0.05f;
-
-// Window advances by window_size / HOP_DIVISOR samples per spectrum
-static constexpr int HOP_DIVISOR = 4;
 
 // ============================================================
 // Benchmarking
@@ -106,18 +104,6 @@ static float calculate_peak(const std::vector<float> &samples, const size_t &fir
     }
 
     return frame_max;
-}
-
-// Root mean square amplitude of the window
-static float calculate_rms(const std::vector<float> &window)
-{
-    float sum = 0;
-    for (float sample : window)
-    {
-        sum += sample * sample;
-    }
-
-    return std::sqrt(sum / (float)window.size());
 }
 
 // Overall level of the window 0...1
@@ -526,18 +512,24 @@ void AudioAnalyzer::advance_window(size_t offset)
 {
     int hop = hop_size();
     int kept = window_size - hop;
-    
+    float* window_samples = window.data();
+    const float* incoming = pending.data() + offset;
+
     // Shifts old samples back
-    for (int i = 0; i < kept; i++)
-    {
-        window[i] = window[i + hop];
-    }
+    std::memmove(window_samples, window_samples + hop, kept * sizeof(float));
 
     // Appends the next hop of queued samples
-    for (int j = 0; j < hop; j++)
+    std::memcpy(window_samples + kept, incoming, hop * sizeof(float));
+
+    double sum_of_squares = 0.f;
+    for (int i = 0; i < hop; i++)
     {
-        window[kept + j] = pending[offset + j];
+        double sample = incoming[i];
+        sum_of_squares += sample * sample;
     }
+    hop_energies[next_energy_slot] = sum_of_squares;
+    next_energy_slot++;
+    next_energy_slot = next_energy_slot % hop_energies.size();
 }
 
 // Runs one spectrum per full hop of queued samples, true if any ran
@@ -560,7 +552,9 @@ bool AudioAnalyzer::process_hops()
             }
 
             // Quiet hops still save their spectrum for the next hop
-            rms = calculate_rms(window);
+            double hop_energy_sum = 0;
+            for (double hop_energy : hop_energies) { hop_energy_sum += hop_energy; }
+            rms = static_cast<float>(std::sqrt(hop_energy_sum / window_size));
             loudness = calculate_loudness(rms, db_floor);
             if (has_previous_spectrum && loudness > 0.f)
             {
@@ -758,6 +752,8 @@ void AudioAnalyzer::reset_state()
     processed_samples = 0;
 
     previous_magnitude_sum = 0.f;
+    hop_energies = {};
+    next_energy_slot = 0;
     std::fill(previous_magnitudes.begin(), previous_magnitudes.end(), 0.f);
     std::fill(magnitudes.begin(), magnitudes.end(), 0.f);
     std::fill(window.begin(), window.end(), 0.f);
