@@ -87,6 +87,14 @@ private:
     float envelope_slope = 0.f;
 
     // One analysis update can process several hops
+    struct HopReport
+    {
+        int updates = 0;
+        int total_hops = 0;
+        int max_hops = 0;
+    };
+
+    HopReport hop_report;
     TimingStats update_timing;
     TimingStats hop_timing;
 
@@ -104,7 +112,7 @@ private:
 
     // Sample processing
     void advance_window(size_t offset);
-    bool process_hops();
+    int process_hops();
 
     // Spectrum and features
     void compute_spectrum();

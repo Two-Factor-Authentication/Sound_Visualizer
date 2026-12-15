@@ -15,9 +15,11 @@ func print_benchmark():
 	if frames_passed >= 60:
 		frames_passed = 0
 		var stats: Dictionary = analyzer.get_profiling_stats()
-		print("Update (us/update): smoothed %.0f | max %.0f" % [
+		print("Update (us/update): smoothed %.0f | max %.0f | avg hops %.1f | max hops %d" % [
 			stats["update"]["smoothed_us"],
-			stats["update"]["max_us"]
+			stats["update"]["max_us"],
+			stats["avg_hops"],
+			stats["max_hops"]
 		])
 		print("Hop (us/hop): smoothed %.0f | max %.0f" % [
 			stats["hop"]["smoothed_us"],

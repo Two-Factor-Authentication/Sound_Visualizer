@@ -334,7 +334,7 @@ void AudioAnalyzer::_process(double delta)
     PackedVector2Array frames = capture->get_buffer(waiting);
 
     // Times the analysis after fetching the audio
-    measure_time(update_timing, [this, &frames] {
+    const int hops = measure_time(update_timing, [this, &frames] {
         // Queues the new samples, the window advances in hops
         const size_t first_new_sample = pending.size();
         queue_samples(frames);
@@ -343,8 +343,12 @@ void AudioAnalyzer::_process(double delta)
         peak = calculate_peak(pending, first_new_sample);
 
         // Processes all full hops of queued samples
-        process_hops();
+        return process_hops();
     });
+
+    ++hop_report.updates;
+    hop_report.total_hops += hops;
+    hop_report.max_hops = std::max(hop_report.max_hops, hops);
 }
 
 // ============================================================
@@ -371,14 +375,19 @@ Dictionary AudioAnalyzer::get_profiling_stats() const
     add_stage("centroid", centroid_timing);
     add_stage("spread", spread_timing);
     add_stage("flux", flux_timing);
+    report["avg_hops"] = hop_report.updates > 0
+        ? static_cast<double>(hop_report.total_hops) / hop_report.updates
+        : 0.0;
+    report["max_hops"] = hop_report.max_hops;
     return report;
 }
 
-// Clears the update and hop peaks after each report
+// Clears the peaks and hop counts after each report
 void AudioAnalyzer::reset_report_peaks()
 {
     update_timing.max_time = 0.f;
     hop_timing.max_time = 0.f;
+    hop_report = {};
 }
 
 void AudioAnalyzer::set_bus_name(const String &n)
@@ -532,11 +541,12 @@ void AudioAnalyzer::advance_window(size_t offset)
     next_energy_slot = next_energy_slot % hop_energies.size();
 }
 
-// Runs one spectrum per full hop of queued samples, true if any ran
-bool AudioAnalyzer::process_hops()
+// Runs one spectrum per full hop and returns how many ran
+int AudioAnalyzer::process_hops()
 {
     size_t offset = 0;
     size_t hop = hop_size();
+    int hops_processed = 0;
 
     while ( offset + hop <= pending.size())
     {
@@ -580,9 +590,10 @@ bool AudioAnalyzer::process_hops()
             has_previous_spectrum = true;
         });
         offset += hop;
+        ++hops_processed;
     }
     pending.erase(pending.begin(), pending.begin() + offset);
-    return offset > 0;
+    return hops_processed;
 }
 
 // ============================================================
@@ -759,6 +770,7 @@ void AudioAnalyzer::reset_state()
     std::fill(window.begin(), window.end(), 0.f);
 
     // Restarts the timing measurement
+    hop_report = {};
     update_timing = {};
     hop_timing = {};
     windowing_timing = {};
